@@ -1,0 +1,14 @@
+[package]
+name = "iban-check"
+version = "0.1.0"
+edition = "2024"
+authors = ["Biedermeier Technologies"]
+description = "A dependency-free IBAN validation library for Rust."
+documentation = "https://docs.rs/iban-check"
+license = "MIT OR Apache-2.0"
+keywords = ["iban", "banking", "finance", "validation"]
+categories = ["finance"]
+rust-version = "1.85"
+
+[dependencies]
+# Intentionally empty - dependency-free.
