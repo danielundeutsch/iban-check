@@ -289,10 +289,10 @@ mod tests {
         ];
 
         assert_eq!(examples.len(), 89);
-        for iban in examples {
+        for (index, iban) in examples.into_iter().enumerate() {
             assert!(
                 validate(iban).is_ok(),
-                "SWIFT registry example failed: {iban}"
+                "SWIFT registry example {index} failed"
             );
         }
     }
