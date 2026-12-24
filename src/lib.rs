@@ -4,7 +4,7 @@
 //!
 //! - Verifies the country code is known and registered.
 //! - Verifies the IBAN length matches the country's specification.
-//! - Verifies all characters are valid alphanumeric characters.
+//! - Verifies the BBAN matches the country's registered character structure.
 //! - Verifies the Mod-97-10 checksum.
 //!
 //! # Quick Start
@@ -37,9 +37,9 @@
 //!
 //! # Supported Countries
 //!
-//! This library supports all IBAN countries as of 2024, including:
-//! Germany (DE), United Kingdom (GB), France (FR), Switzerland (CH),
-//! Netherlands (NL), Belgium (BE), Austria (AT), and many more (73 countries total).
+//! This library supports all 89 formats in SWIFT IBAN Registry Release 103
+//! (September 2026), including Germany (DE), United Kingdom (GB), France (FR),
+//! Switzerland (CH), Netherlands (NL), Belgium (BE), and Austria (AT).
 //!
 //! # Error Handling
 //!

@@ -1,11 +1,11 @@
-use crate::countries::country_iban_length;
+use crate::countries::{ALPHANUMERIC, DIGIT, UPPERCASE, country_format};
 use crate::error::ValidationError;
 use std::borrow::Cow;
 use std::fmt;
 use std::str::FromStr;
 
 /// Maximum input length to prevent DoS via memory exhaustion.
-/// Longest IBAN is 32 chars (LC). With whitespace, allow generous margin.
+/// Longest IBAN is 33 chars (RU). With whitespace, allow generous margin.
 const MAX_INPUT_LENGTH: usize = 256;
 
 /// Validates an IBAN string.
@@ -70,47 +70,39 @@ fn validate_cow(iban: &str) -> Result<Cow<'_, str>, ValidationError> {
         });
     }
 
-    // Extract country code and look up expected length
-    let country_code = &s[0..2];
-    let expected_length = country_iban_length(country_code)
-        .ok_or(ValidationError::InvalidCountryCode)?;
+    let bytes = s.as_bytes();
+    let format = country_format([bytes[0], bytes[1]]).ok_or(ValidationError::InvalidCountryCode)?;
 
-    // Length check
-    if s.len() != expected_length {
+    if bytes.len() != format.iban_length {
         return Err(ValidationError::InvalidLength {
-            expected: expected_length,
-            found: s.len(),
+            expected: format.iban_length,
+            found: bytes.len(),
         });
     }
 
-    let bytes = s.as_bytes();
-
-    // Character validity check
-    for (i, &b) in bytes.iter().enumerate() {
-        if !b.is_ascii_alphanumeric() {
-            return Err(ValidationError::InvalidCharacter {
-                character: b as char,
-                position: i,
-            });
+    for (position, &b) in bytes[2..4].iter().enumerate() {
+        if !b.is_ascii_digit() {
+            return Err(invalid_character(s, position + 2));
         }
     }
 
-    // Mod-97-10 checksum without physical rearrangement
-    // Process BBAN first (chars 4..end), then prefix (chars 0..4)
     let mut remainder = 0u32;
 
-    for &b in bytes[4..].iter().chain(&bytes[0..4]) {
-        if b.is_ascii_digit() {
-            let digit = (b - b'0') as u32;
-            remainder = (remainder * 10 + digit) % 97;
-        } else {
-            // b.is_ascii_uppercase() is guaranteed by the alphanumeric check above
-            let value = (b - b'A' + 10) as u32;
-            let tens = value / 10;
-            let ones = value % 10;
-            remainder = (remainder * 10 + tens) % 97;
-            remainder = (remainder * 10 + ones) % 97;
+    for (index, &b) in bytes[4..].iter().enumerate() {
+        let valid = match format.bban[index] {
+            DIGIT => b.is_ascii_digit(),
+            UPPERCASE => b.is_ascii_uppercase(),
+            ALPHANUMERIC => b.is_ascii_alphanumeric(),
+            _ => unreachable!("country patterns are checked at compile time"),
+        };
+        if !valid {
+            return Err(invalid_character(s, index + 4));
         }
+        remainder = mod97_byte(remainder, b);
+    }
+
+    for &b in &bytes[..4] {
+        remainder = mod97_byte(remainder, b);
     }
 
     if remainder != 1 {
@@ -118,6 +110,25 @@ fn validate_cow(iban: &str) -> Result<Cow<'_, str>, ValidationError> {
     }
 
     Ok(cow)
+}
+
+fn invalid_character(s: &str, position: usize) -> ValidationError {
+    ValidationError::InvalidCharacter {
+        character: s[position..]
+            .chars()
+            .next()
+            .expect("position is within the IBAN"),
+        position,
+    }
+}
+
+fn mod97_byte(remainder: u32, b: u8) -> u32 {
+    if b.is_ascii_digit() {
+        (remainder * 10 + (b - b'0') as u32) % 97
+    } else {
+        let value = (b - b'A' + 10) as u32;
+        (remainder * 100 + value) % 97
+    }
 }
 
 /// Parsed and validated IBAN.
@@ -183,14 +194,107 @@ impl FromStr for Iban {
 mod tests {
     use super::*;
 
-    // 7.1 Valid IBANs
     #[test]
-    fn test_valid_ibans() {
-        assert!(validate("DE89370400440532013000").is_ok()); // Germany
-        assert!(validate("GB82WEST12345698765432").is_ok()); // United Kingdom
-        assert!(validate("FR1420041010050500013M02606").is_ok()); // France
-        assert!(validate("AL35202111090000000001234567").is_ok()); // Albania
-        assert!(validate("NO9386011117947").is_ok()); // Norway (shortest)
+    fn test_all_registry_examples() {
+        let examples = [
+            "AD1200012030200359100100",
+            "AE070331234567890123456",
+            "AL47212110090000000235698741",
+            "AT611904300234573201",
+            "AZ21NABZ00000000137010001944",
+            "BA391290079401028494",
+            "BE68539007547034",
+            "BG80BNBG96611020345678",
+            "BH67BMAG00001299123456",
+            "BI4210000100010000332045181",
+            "BR6699999A03000010009795493C1",
+            "BY13NBRB3600900000002Z00AB00",
+            "CH9300762011623852957",
+            "CR05015202001026284066",
+            "CY17002001280000001200527600",
+            "CZ6508000000192000145399",
+            "DE89370400440532013000",
+            "DJ2100010000000154000100186",
+            "DK5000400440116243",
+            "DO28BAGR00000001212453611324",
+            "EE382200221020145685",
+            "EG380019000500000000263180002",
+            "ES9121000418450200051332",
+            "FI2112345600000785",
+            "FK88SC123456789012",
+            "FO6264600001631634",
+            "FR1420041010050500013M02606",
+            "GB29NWBK60161331926819",
+            "GE29NB0000000101904917",
+            "GI75NWBK000000007099453",
+            "GL8964710001000206",
+            "GR1601101250000000012300695",
+            "GT82TRAJ01020000001210029690",
+            "HN88CABF00000000000250005469",
+            "HR1210010051863000160",
+            "HU42117730161111101800000000",
+            "IE29AIBK93115212345678",
+            "IL620108000000099999999",
+            "IQ98NBIQ850123456789012",
+            "IS140159260076545510730339",
+            "IT60X0542811101000000123456",
+            "JO94CBJO0010000000000131000302",
+            "KW81CBKU0000000000001234560101",
+            "KZ86125KZT5004100100",
+            "LB62099900000001001901229114",
+            "LC55HEMM000100010012001200023015",
+            "LI21088100002324013AA",
+            "LT121000011101001000",
+            "LU280019400644750000",
+            "LV80BANK0000435195001",
+            "LY83002048000020100120361",
+            "MC5811222000010123456789030",
+            "MD24AG000225100013104168",
+            "ME25505000012345678951",
+            "MK07250120000058984",
+            "MN121234123456789123",
+            "MR1300020001010000123456753",
+            "MT84MALT011000012345MTLCAST001S",
+            "MU17BOMM0101101030300200000MUR",
+            "NI45BAPR00000013000003558124",
+            "NL91ABNA0417164300",
+            "NO9386011117947",
+            "OM810180000001299123456",
+            "PK36SCBL0000001123456702",
+            "PL61109010140000071219812874",
+            "PS92PALS000000000400123456702",
+            "PT50000201231234567890154",
+            "QA58DOHB00001234567890ABCDEFG",
+            "RO49AAAA1B31007593840000",
+            "RS35260005601001611379",
+            "RU0304452522540817810538091310419",
+            "SA0380000000608010167519",
+            "SC18SSCB11010000000000001497USD",
+            "SD2129010501234001",
+            "SE4550000000058398257466",
+            "SI56263300012039086",
+            "SK3112000000198742637541",
+            "SM86U0322509800000000270100",
+            "SO211000001001000100141",
+            "ST23000100010051845310146",
+            "SV62CENR00000000000000700025",
+            "TL380080012345678910157",
+            "TN5910006035183598478831",
+            "TR330006100519786457841326",
+            "UA213223130000026007233566001",
+            "VA59001123000012345678",
+            "VG96VPVG0000012345678901",
+            "XK051212012345678906",
+            "YE15CBYE0001018861234567891234",
+        ];
+
+        assert_eq!(examples.len(), 89);
+        for iban in examples {
+            assert!(
+                validate(iban).is_ok(),
+                "SWIFT registry example failed: {iban}"
+            );
+        }
     }
 
     // 7.2 Invalid Checksums
@@ -437,13 +541,53 @@ mod tests {
     }
 
     #[test]
-    fn test_all_countries_basic() {
-        // Spot-check a few countries to ensure the data is loaded
-        assert!(validate("DE89370400440532013000").is_ok());
-        assert!(validate("GB82WEST12345698765432").is_ok());
-        assert!(validate("FR1420041010050500013M02606").is_ok());
-        assert!(validate("CH9300762011623852957").is_ok());
-        assert!(validate("NL91ABNA0417164300").is_ok());
-        assert!(validate("BE71096123456769").is_ok());
+    fn test_bban_structure() {
+        assert_eq!(
+            validate("DE8937040044053201300A"),
+            Err(ValidationError::InvalidCharacter {
+                character: 'A',
+                position: 21,
+            })
+        );
+        assert_eq!(
+            validate("GB821EST12345698765432"),
+            Err(ValidationError::InvalidCharacter {
+                character: '1',
+                position: 4,
+            })
+        );
+        assert_eq!(
+            validate("MU17BOMM01011010303002000001UR"),
+            Err(ValidationError::InvalidCharacter {
+                character: '1',
+                position: 27,
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_digits_must_be_numeric() {
+        assert_eq!(
+            validate("DE8A370400440532013000"),
+            Err(ValidationError::InvalidCharacter {
+                character: 'A',
+                position: 3,
+            })
+        );
+    }
+
+    #[test]
+    fn test_non_ascii_input() {
+        assert_eq!(
+            validate("É89370400440532013000"),
+            Err(ValidationError::InvalidCountryCode)
+        );
+        assert_eq!(
+            validate("DE89Ä7040044053201300"),
+            Err(ValidationError::InvalidCharacter {
+                character: 'Ä',
+                position: 4,
+            })
+        );
     }
 }

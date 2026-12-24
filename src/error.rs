@@ -27,8 +27,15 @@ impl fmt::Display for ValidationError {
                     expected, found
                 )
             }
-            Self::InvalidCharacter { character, position } => {
-                write!(f, "Invalid character '{}' at position {}", character, position)
+            Self::InvalidCharacter {
+                character,
+                position,
+            } => {
+                write!(
+                    f,
+                    "Invalid character '{}' at position {}",
+                    character, position
+                )
             }
             Self::InvalidChecksum => write!(f, "IBAN checksum is invalid"),
         }

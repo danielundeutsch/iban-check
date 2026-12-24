@@ -5,6 +5,7 @@ edition = "2024"
 authors = ["Biedermeier Technologies"]
 description = "A dependency-free IBAN validation library for Rust."
 documentation = "https://docs.rs/iban-check"
+repository = "https://github.com/danielundeutsch/iban-check"
 license = "MIT OR Apache-2.0"
 keywords = ["iban", "banking", "finance", "validation"]
 categories = ["finance"]
